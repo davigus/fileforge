@@ -1,0 +1,188 @@
+{
+  "file_type": "csv",
+  "is_active": true,
+  "version": "1.0",
+  "inputs": [
+    {
+      "folder_path": "C:/data/input/clienti/",
+      "file_name": "clienti_attivi",
+      "file_filters": [
+        {
+          "field": "file_name",
+          "filter_type": "contains",
+          "value": "2025"
+        },
+        {
+          "field": "file_name",
+          "filter_type": "not_contains",
+          "value": "old"
+        }
+      ],
+      "subfolders_to_include": [
+        "storico",
+        "mensili"
+      ],
+      "extensions": [
+        ".csv"
+      ],
+      "include_root_folder": true,
+      "subfolder_name_contains": "storico",
+      "subfolder_name_not_contain": "tmp"
+    },
+    {
+      "folder_path": "C:/data/input/ordini/",
+      "file_name": "ordini",
+      "file_filters": [
+        {
+          "field": "file_name",
+          "filter_type": "contains",
+          "value": "q1"
+        },
+        {
+          "field": "file_name",
+          "filter_type": "not_contains",
+          "value": "bozze"
+        }
+      ],
+      "subfolders_to_include": [],
+      "extensions": [
+        ".xlsx"
+      ],
+      "include_root_folder": false,
+      "subfolder_name_contains": "",
+      "subfolder_name_not_contain": "error"
+    },
+    {
+      "folder_path": "/mnt/shared/invoices/",
+      "file_name": "fatture",
+      "file_filters": [],
+      "subfolders_to_include": [
+        "2024",
+        "2025"
+      ],
+      "extensions": [
+        ".csv",
+        ".txt"
+      ],
+      "include_root_folder": true,
+      "subfolder_name_contains": "gennaio",
+      "subfolder_name_not_contain": "draft"
+    }
+  ],
+  "outputs": [
+    {
+      "output_type": "database",
+      "database_type": "postgresql",
+      "database_name": "analytics_db",
+      "table_name": "clienti",
+      "output_file_name": "",
+      "output_file_extension": "",
+      "output_file_path": ""
+    },
+    {
+      "output_type": "database",
+      "database_type": "sqlserver",
+      "database_name": "sales_db",
+      "table_name": "ordini_importati",
+      "output_file_name": "",
+      "output_file_extension": "",
+      "output_file_path": ""
+    },
+    {
+      "output_type": "file",
+      "database_type": "",
+      "database_name": "",
+      "table_name": "",
+      "output_file_name": "fatture_unificate",
+      "output_file_extension": ".parquet",
+      "output_file_path": "C:/data/output/"
+    }
+  ],
+  "schema": null,
+  "transformations": [
+    {
+      "type": "parse_numbers",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "parse_dates",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "clean_strings",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "replace_null_values",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "remove_null_or_blank_rows",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "remove_duplicates",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "remove_timezone_in_date_columns",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "columns":[]
+    },
+    {
+      "type": "split_column",
+      "method": "pattern",
+      "is_active": true,
+      "parameters": {
+        "pattern": "",
+        "split_char": "",
+        "output_columns": ["col1", "col2"],
+        "target_columns": ["full_name"]
+      }
+    },
+    {
+      "type": "drop_columns",
+      "is_active": true,
+      "tcolumns": [
+        "note"
+      ]
+    },
+    {
+      "type": "get_newest_value_order_by_column",
+      "is_active": true,
+      "duplicated_columns":[],
+      "ordered_column": ""
+    }
+  ],
+    "filter_groups" : 
+  [
+    
+    {
+        "logic": "or",
+        "filters": [
+            {"column": "file_path", "filter_type": "contains", "value": "Automatic"}
+        ]
+    },
+    {
+        "logic": "and",
+        "filters": [
+            {"column": "file_path", "filter_type": "contains", "value": "Historical"},
+            {"column": "dispute_status", "filter_type": "isin", "value": ["open", "opened", "closed with debit", "closed"]}
+        ]
+    }
+  ]
+
+}
