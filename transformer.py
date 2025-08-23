@@ -16,6 +16,35 @@ class FileTransformer:
         self.schema = schema
         self.transformations = transformations
         self.file_descriptor = None
+        self.date_formats =  [    '%d/%m/%Y'
+                            ,'%d-%m-%Y'
+                            ,'%Y-%m-%d'
+                            ,'%d-%m-%y'
+                            ,'%Y%m%d'
+                            ,'%m/%d/%Y'
+                            ,'%Y-%m-%d %H:%M:%S'
+                            ,'%Y/%m/%d %H:%M:%S'
+                            ,'%d/%m/%Y %H:%M:%S'
+                            ,'%d/%m/%Y %H:%M'
+                            ,'%d/%m/%y'
+                            ,'%Y/%m/%d'
+                            ,'%m/%d/%y'
+                            ,'%Y-%m-%d %H:%M'
+                            ,'%d-%b-%Y'
+                            ,'%b %d, %Y'
+                            ,"%d-%b-%y"
+                            ,'%Y-%m-%dT%H:%M:%S'
+                            ,'%b %d, %Y %H:%M:%S'
+                            ,'%Y/%m/%d %H:%M:%S %z'
+                            ,'%m/%d/%Y %I:%M:%S %p'
+                            ,'%m/%d/%Y %H:%M:%S'
+                            ,'%Y-%m-%d %H:%M:%S.%f'
+                            ,'%d-%m-%y %H:%M'
+                            ,'%m-%d-%y %H:%M'
+                        ]
+        self.final_df = None
+        self.filters = []
+        self.duplicated_df_for_filtering = pd.DataFrame()
 
     def load(self):
         """Apply schema normalization to a file."""
@@ -73,6 +102,7 @@ class FileTransformer:
 
     def apply_transformations(self, df):
         """Apply transformations to a dataframe"""
+        self.final_df = df
         pass
 
     def read_files_with_bad_lines(self):
@@ -126,6 +156,32 @@ class FileTransformer:
             df = df.astype(str)
         
         return df, bad_lines, cleaned_lines_count_var, file_check
+
+    def check_difference_string_list(self, firstStringList, secondStringList):
+        """
+        Compare two collections (as sets) and return extras/missings relative to each other.
+
+        Parameters
+        ----------
+        firstStringList : Iterable[str]
+        secondStringList : Iterable[str]
+
+        Returns
+        -------
+        tuple[list[str], list[str]]
+            (extra_in_first, missing_in_first) with whitespace-trimmed items.
+        """
+        cleanedfirstStringList = [col.strip() for col in firstStringList if col is not None] 
+        cleanedsecondStringList = [col.strip() for col in secondStringList]
+
+        setfirstStringList = set(cleanedfirstStringList)
+        setExtraColumns = set(cleanedsecondStringList)
+
+        extraColumnsList = list(setfirstStringList - setExtraColumns)
+        missingColumnsList = list(setExtraColumns - setfirstStringList)
+
+        return extraColumnsList, missingColumnsList
+
 
 # ------ csv -------
 
@@ -297,3 +353,572 @@ class FileTransformer:
 
         return s
 
+
+# ------ xlsx -------
+
+    def normalize_xlsx_file(self, file_name: str) -> str:
+        """
+        Read an XLSX file with openpyxl, pick the configured sheet (with normalized name matching),
+        detect the first data header row, skip configured footer/extra headers, and
+        emit a cleaned CSV-like string (with protected commas).
+
+        Parameters
+        ----------
+        file_name : str
+
+        Returns
+        -------
+        tuple[str, int, str]
+            (cleaned_csv_text, cleaned_lines_count, file_check_message_if_any)
+        """
+
+        def normalize_sheet_name(name):
+            return re.sub(r'[^A-Z0-9]', '', name.upper())
+        
+        sheet_name = normalize_sheet_name(self.file_descriptor.config.params.get('xlsx_sheet_name', ''))
+        search_str = self.file_descriptor.config.params.get('first_row_search_str', [])
+        
+        wb = load_workbook(filename=file_name, read_only=True)
+        normalized_sheets = {normalize_sheet_name(name): name for name in wb.sheetnames}
+
+        if sheet_name == '':
+            actual_sheet_name = wb.sheetnames[0]
+        else:
+            actual_sheet_name = normalized_sheets.get(normalize_sheet_name(sheet_name))
+            if actual_sheet_name is None:
+                raise ValueError(f"Sheet '{sheet_name}' not found")
+
+        ws = wb[actual_sheet_name]
+       
+        is_good_line = False 
+        is_footer_line = False
+        csv_lines = []
+        cleaned_string = ""  # Initialize cleaned_string to an empty string
+        cleaned_lines_count_var = 0  # Initialize cleaned_lines_count_var to 0
+
+        file_check = ""
+        first_row_to_skip_contain = self.file_descriptor.config.params.get('first_row_to_skip_contain', [])
+        first_row_to_skip_start_with = self.file_descriptor.config.params.get('first_row_to_skip_start_with', [])
+        
+        for row in ws.iter_rows(values_only=True):
+            
+            normalized_line = [self.normalize_xlsx_cell(cell) for cell in row]
+            normalized_csv_line = ','.join(normalized_line)  # Clean the line and add it to the cleaned_csv string
+
+            # Remove all whitespace from the line
+            if any(string in normalized_line for string in search_str) and not is_good_line and not is_footer_line:
+                csv_lines.append(normalized_csv_line)
+                is_good_line = True
+
+            elif (
+                    (any(string in normalized_csv_line for string in first_row_to_skip_contain) and first_row_to_skip_contain != "" and is_good_line) 
+                   or (any(normalized_csv_line.startswith(string) for string in first_row_to_skip_start_with) and first_row_to_skip_start_with != "" and is_good_line)
+            ):
+                is_footer_line = True
+                is_good_line = False
+
+            elif is_good_line and not is_footer_line:
+                csv_line = ','.join([self.clean_xlsx_cell(cell) for cell in row])
+                csv_lines.append(csv_line)
+                cleaned_lines_count_var += 1
+
+        if not is_good_line and not is_footer_line:
+            file_check = (f"'{search_str}' not found in file {file_name}")
+
+        cleaned_string = '\n'.join(csv_lines)
+
+        return cleaned_string, cleaned_lines_count_var, file_check
+    
+    def normalize_xlsx_cell(self, cell):
+        """
+        Normalize XLSX cell for comparison/header detection (uppercase, strip punctuation/whitespace).
+
+        Parameters
+        ----------
+        cell : Any
+
+        Returns
+        -------
+        str
+        """
+        if cell is None:
+            return ''
+        val = str(cell).upper().strip()
+        val = val.replace("°", "")
+        val = val.replace("'", "")
+        val = val.replace("%", "")
+        val = val.replace('"', "")
+        val = val.replace("(", "")
+        val = val.replace(")", "")
+        val = val.replace(";", "")
+        val = val.replace(".", "")
+        val = val.replace(",", "")
+        val = val.replace(" ", "")
+        val = val.replace('\r', "")
+        val = val.replace('\n', "")
+        val = val.replace('_', '')
+        val = val.replace('-','')
+        val = val.replace('/','')
+
+        return val
+    
+    def clean_xlsx_cell(self, cell):
+        """
+        Clean XLSX cell for CSV emission:
+        - strip
+        - protect commas with '$comma$'
+        - remove CR/LF
+
+        Parameters
+        ----------
+        cell : Any
+
+        Returns
+        -------
+        str
+        """
+        if cell is None:
+            return ''
+        
+        val = (str(cell)).strip()
+        val = val.replace(",", '$comma$')
+        val = val.replace('\r', '')
+        val = val.replace('\n', '')
+        
+        return val
+ 
+
+# ------ transformations -------
+
+    def try_parse_date_column_groupwise(self, date_columns: list[str], group_column: str):
+        """
+        For each date column, detect a single date format per group (grouped by `group_column`)
+        that validates all non-null values. If found, parse using that format; otherwise
+        fall back to `safe_date_parser`. Output is always formatted as '%Y-%m-%d %H:%M:%S'.
+
+        Parameters
+        ----------
+        date_columns : list[str]
+        group_column : str
+        """
+
+        def detect_format(series: pd.Series) -> str | None:
+            values = series.dropna().astype(str).str.strip()
+            values = values[values != ""]
+            for fmt in self.date_formats:
+                try:
+                    _ = values.apply(lambda x: datetime.strptime(x, fmt))
+                    return fmt
+                except Exception:
+                    continue
+            return None
+
+        def parse_group(group: pd.DataFrame) -> pd.DataFrame:
+            fmt = detect_format(group[date_column])
+            if fmt:
+                group[date_column] = pd.to_datetime(group[date_column], format=fmt, errors='coerce').dt.strftime('%Y-%m-%d %H:%M:%S')
+            else:
+                group[date_column] = group[date_column].apply(self.safe_date_parser)
+            return group
+
+        print("----> Parsing date columns groupwise...")
+        for date_column in date_columns:
+            self.final_df = self.final_df.copy()
+            self.final_df = self.final_df.groupby(group_column, group_keys=False).apply(parse_group).reset_index(drop=True)
+
+    def parse_dates(self, date_columns):
+        """
+        Parse and format the given date columns using `safe_date_parser`.
+
+        Parameters
+        ----------
+        date_columns : list[str]
+        """
+        print("----> Parse dates...")
+        for date_column in date_columns:
+            self.final_df[date_column] = self.final_df[date_column].apply(self.safe_date_parser)
+
+    def safe_date_parser(self, x):
+        """
+        Parse a value or a sequence of values trying multiple known date formats.
+
+        Parameters
+        ----------
+        x : Any
+            Single value or sequence (list/Series/ndarray).
+
+        Returns
+        -------
+        str | list[str] | None
+            ISO-like 'YYYY-mm-dd HH:MM:SS' if parseable, otherwise None. For sequences, a list.
+        """
+        if isinstance(x, (list, pd.Series, np.ndarray)):
+            return [self.try_formats(str(val)) for val in x]
+        else:
+            return self.try_formats(x)
+
+    def try_formats(self, val):
+        """
+        Try to parse a single string using the configured `date_formats`.
+
+        Parameters
+        ----------
+        val : Any
+
+        Returns
+        -------
+        str | None
+            Formatted date 'YYYY-mm-dd HH:MM:SS' or None if not parseable / considered null-like.
+        """
+        val = str(val)
+        date_formats = self.date_formats
+
+        if (val is None or 
+            val.strip() == "" or 
+            val.strip().upper() in ["N/A", "NA","NULL"]):
+            return None  # keep original value (can also return np.nan or "")
+        
+        for fmt in date_formats:  # add more as needed
+            try:
+                dt = datetime.strptime(val, fmt)
+                return dt.strftime('%Y-%m-%d %H:%M:%S')
+            except ValueError:
+                continue
+
+        return None  # If parsing fails, keep original
+
+    def remove_timezone_from_date_columns(self, date_columns: list[str]):
+        """
+        Remove timezone information from string date columns by stripping
+        any trailing '+...' or '-...' suffixes.
+
+        Parameters
+        ----------
+        date_columns : list[str]
+        """
+        print("----> Remove timezone information from date columns...")
+        tz_rx = re.compile(r'([+-]\d{2}:\d{2}|Z)$')
+        for col in date_columns:
+            if col in self.final_df.columns:          
+                self.final_df[col] = self.final_df[col].apply(lambda x: tz_rx.sub('', x).strip() if isinstance(x, str) else x)
+
+    def replace_comma(self, val):
+        """
+        Replace inner placeholder '$comma$' with a literal comma.
+
+        Parameters
+        ----------
+        val : Any
+
+        Returns
+        -------
+        Any
+        """
+        return val.replace('$comma$', ',') if isinstance(val, str) and '$comma$' in val else val
+
+    def replace_null_values(self, val):
+        """
+        Normalize null-like values to Python None.
+
+        Parameters
+        ----------
+        val : Any
+
+        Returns
+        -------
+        Any
+            None for NA-like strings/NaN/NaT, otherwise original value.
+        """
+        if pd.isna(val):
+            return None
+        elif isinstance(val, str) and val.strip().upper() in ["N/A", "NA", "NULL", "NaT", "nan", "NAN"]:
+            return None
+        return val
+    
+    def replace_null_values_in_df(self, columns = []):
+        """
+        Apply `replace_null_values` to the whole DataFrame or only selected columns.
+
+        Parameters
+        ----------
+        columns : list[str], optional
+            If provided, only these columns are normalized.
+        """
+        print('----> Replace null values...')
+
+        if columns:
+            for column in columns:
+                if column in self.final_df.columns:
+                    self.final_df[column] = self.final_df[column].apply(self.replace_null_values)
+        else:
+            self.final_df = self.final_df.applymap(self.replace_null_values) 
+
+    def replace_quotes(self, val):
+        """
+        Replace inner placeholder '$quotes$' back to a literal double quote.
+
+        Parameters
+        ----------
+        val : Any
+
+        Returns
+        -------
+        Any
+        """
+        return val.replace('$quotes$', '"') if isinstance(val, str) and '$quotes$' in val else val
+
+    def safe_number_parser(self, s: str) -> str:
+        """
+        Normalize a numeric string handling EU/US decimal and thousand separators.
+
+        Parameters
+        ----------
+        s : str
+            Number as text (may contain '.' and/or ',').
+
+        Returns
+        -------
+        str
+            A canonical numeric string using '.' as decimal separator and no thousands.
+        """
+        s = s.strip().replace(' ','')
+        
+        # Case: contains both '.' and ','
+        if '.' in s and ',' in s:
+            if s.rfind('.') > s.rfind(','):
+                # dot is decimal, comma is thousand → US format
+                normalized = s.replace(',', '')
+            else:
+                # comma is decimal, dot is thousand → EU format
+                normalized = s.replace('.', '').replace(',', '.')
+        elif ',' in s:
+            # Could be EU format without thousands
+            normalized = s.replace(',', '.')
+        else:
+            # Either plain integer or US decimal
+            normalized = s
+        
+        return normalized
+
+    def parse_numbers(self, number_columns):
+        """
+        Normalize numeric columns using `safe_number_parser`.
+
+        Parameters
+        ----------
+        number_columns : list[str]
+            Columns to normalize.
+        """
+        print("----> Parse numbers...")
+        for number_column in number_columns:
+            self.final_df[number_column] = self.final_df[number_column].apply(self.safe_number_parser)
+
+    def remove_null_or_blank_rows(self, columns = []):
+        """
+        Remove rows with all-null/all-blank values or (if columns specified) null/blank in those columns.
+
+        Parameters
+        ----------
+        columns : list[str], optional
+        """
+        print("----> Removing null or blank rows...")
+        if not columns: 
+            self.final_df = self.final_df[~((self.final_df.isnull() | self.final_df.eq('')).all(axis=1))]
+        else: 
+            for column in columns:
+                self.final_df = self.final_df[self.final_df[column].notnull()]
+                self.final_df = self.final_df[self.final_df[column] != '']
+        
+    def remove_duplicates(self, columns = []):
+        """
+        Drop duplicate rows globally or using a subset of columns.
+
+        Parameters
+        ----------
+        columns : list[str], optional
+        """
+        print("----> Removing duplicates...")
+        if not columns:
+            self.final_df.drop_duplicates(inplace=True)
+        else:
+            self.final_df.drop_duplicates(subset=columns, inplace=True)
+
+    def split_columns_by_pattern(self, columns: list[str], pattern: str, first_column: str = 'part1', second_column: str = 'part2'):
+        """
+        Split text columns using a regex capture pattern into two parts.
+        The second part replaces the original column; the second helper column is dropped.
+
+        Parameters
+        ----------
+        columns : list[str]
+        pattern : str
+            Regex with two capturing groups.
+        first_column : str
+        second_column : str
+        """
+        print("----> Splitting columns by pattern...")
+        for col in columns:
+            if col in self.final_df.columns:
+                self.final_df[[f'{col}_{first_column}', f'{col}_{second_column}']] = self.final_df[col].str.extract(pattern)
+                self.final_df[col] = self.final_df[f'{col}_{second_column}'].combine_first(self.final_df[col])
+                self.drop_columns([f'{col}_{second_column}'])  # Drop the second part column
+                #self.final_df.drop(columns=[f'{col}_{second_column}'], inplace=True)
+
+    def split_columns_by_characters(self, columns: list[str], split_char: str = '--', first_column: str = 'part1', second_column: str = 'part2'):
+        """
+        Split text columns on the first occurrence of `split_char` into two new columns,
+        then drop the original column.
+
+        Parameters
+        ----------
+        columns : list[str]
+        split_char : str
+        first_column : str
+        second_column : str
+        """
+        print("----> Splitting columns by characters...")
+        for col in columns:
+            if col in self.final_df.columns:
+                split_cols = self.final_df[col].str.split(split_char, n=1, expand=True)
+                self.final_df[first_column] = split_cols[0]
+                self.final_df[second_column] = split_cols[1] if 1 in split_cols.columns else None
+                self.drop_columns([col])
+                #self.final_df.drop(columns=[col], inplace=True)
+
+    def drop_columns(self, columns: list[str]):
+        """
+        Drop the provided list of columns if they exist in `final_df`.
+
+        Parameters
+        ----------
+        columns : list[str]
+        """
+        print("----> Dropping unnecessary columns...")
+        for col in columns:
+            if col in self.final_df.columns:
+                self.final_df.drop(columns=[col], inplace=True)
+
+    def reset_filters(self):
+        """Clear the internal list of pending filters."""
+        self.filters = []
+
+    def add_filter(self, column: str, filter_type: str, value):
+        """
+        Queue a filter condition to be applied via `apply_filters`.
+
+        Parameters
+        ----------
+        column : str
+        filter_type : str
+            One of: contains, not_contains, startswith, not_startswith, endswith, not_endswith,
+            equals, not_equals, isin, not_isin.
+        value : Any
+            A string or an iterable of strings (for isin/not_isin).
+        """
+        self.filters.append((column, filter_type, value))
+
+    def apply_filters(self, logic: str = "or"):
+        """
+        Apply all queued filters to the internal `duplicated_df_for_filtering` DataFrame.
+
+        Parameters
+        ----------
+        logic : str
+            'or' to combine conditions with OR, 'and' to combine with AND.
+
+        Notes
+        -----
+        - Columns are coerced to lowercase strings before comparison.
+        - Resets the filter queue after application.
+        """
+        if not self.filters:
+            return 
+
+        conditions = []
+        for column, filter_type, value in self.filters:
+            series = self.duplicated_df_for_filtering[column].astype(str).str.lower()
+
+            if filter_type == "contains":
+                cond = series.str.contains(str(value).lower(), na=False)
+            elif filter_type == "not_contains":
+                cond = ~series.str.contains(str(value).lower(), na=False)
+            elif filter_type == "startswith":
+                cond = series.str.startswith(str(value).lower(), na=False)
+            elif filter_type == "not_startswith":
+                cond = ~series.str.startswith(str(value).lower(), na=False)
+            elif filter_type == "endswith":
+                cond = series.str.endswith(str(value).lower(), na=False)
+            elif filter_type == "not_endswith":
+                cond = ~series.str.endswith(str(value).lower(), na=False)
+            elif filter_type == "equals":
+                cond = series == str(value).lower()
+            elif filter_type == "not_equals":
+                cond = series != str(value).lower()
+            elif filter_type == "isin":
+                cond = series.isin([str(v).lower() for v in value])
+            elif filter_type == "not_isin":
+                cond = ~series.isin([str(v).lower() for v in value])
+            else:
+                raise ValueError(f"Unsupported filter type: {filter_type}")
+
+            conditions.append(cond)
+
+        if logic == "or":
+            final_cond = conditions[0]
+            for cond in conditions[1:]:
+                final_cond |= cond
+        elif logic == "and":
+            final_cond = conditions[0]
+            for cond in conditions[1:]:
+                final_cond &= cond
+        else:
+            raise ValueError("logic must be 'or' or 'and'")
+
+        self.duplicated_df_for_filtering = self.duplicated_df_for_filtering[final_cond].reset_index(drop=True)
+        self.reset_filters()
+
+    def filter_and_merge_groups(self, groups: list[dict]):
+        """
+        Apply multiple sets of filters (groups) to `final_df`, then merge results (union).
+
+        Parameters
+        ----------
+        groups : list[dict]
+            Each group is a dict with:
+              - "filters": list of {column, filter_type, value}
+              - "logic": "and" | "or" (defaults to "and")
+        """
+        print("----> Filtering...")
+        dfs = []
+        for group in groups:
+            self.duplicated_df_for_filtering = self.final_df.copy()
+            
+            for f in group["filters"]:
+                self.add_filter(f["column"], f["filter_type"], f["value"])
+            
+            self.apply_filters(logic=group.get("logic", "and"))
+            dfs.append(self.duplicated_df_for_filtering)
+            self.duplicated_df_for_filtering = pd.DataFrame()
+
+        self.final_df = pd.concat(dfs, ignore_index=True)
+        self.reset_filters()
+
+    def get_newest_value_order_by_column(self, duplicated_columns, ordered_column):
+        """
+        For duplicated keys (`duplicated_columns`), keep the row with the newest `ordered_column`
+        by sorting descending and dropping duplicates.
+
+        Parameters
+        ----------
+        duplicated_columns : list[str]
+        ordered_column : str
+
+        Returns
+        -------
+        pandas.DataFrame
+            Deduplicated DataFrame without the ordering column.
+        """
+        print("----> Getting newest value by column...")
+        self.final_df = self.final_df.sort_values(by=ordered_column, ascending=False)
+        self.final_df = self.final_df.drop_duplicates(subset=duplicated_columns, keep='first')
+        return self.final_df.drop(columns=ordered_column)

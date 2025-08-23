@@ -67,7 +67,11 @@
         ".csv",
         ".txt"
       ],
-      "include_root_folder": true
+      "include_root_folder": true,
+      "first_row_search_str": [],
+      "first_row_to_skip_contain": [],
+      "first_row_to_skip_start_with": [],
+      "xlsx_sheet_name":""
     }
   ],
   "outputs": [
