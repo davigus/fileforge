@@ -103,6 +103,35 @@ class FileTransformer:
     def apply_transformations(self, df):
         """Apply transformations to a dataframe"""
         self.final_df = df
+
+        for transformation in self.transformations:
+            if transformation.get('is_active', False):
+                continue
+
+            transformation_name = transformation.get('type', '')
+
+            match transformation_name:
+                case "parse_numbers":
+                    self.parse_numbers(transformation)
+                case "parse_dates":
+                    self.try_parse_date_column_groupwise(transformation)
+                case "replace_null_values":
+                    self.replace_null_values_in_df(transformation)
+                case "remove_null_or_blank_rows":
+                    self.remove_null_or_blank_rows(transformation)
+                case "remove_duplicates":
+                    self.remove_duplicates(transformation)
+                case "remove_timezone_in_date_columns":
+                    self.remove_timezone_from_date_columns(transformation)
+                case "split_column":
+                    self.split_columns_orchestrator(transformation)
+                case "drop_columns":
+                    self.drop_columns(transformation)
+                case "get_newest_value_order_by_column":
+                    self.get_newest_value_order_by_column(transformation)
+                case _:
+                    print("Tranformation not set")
+
         pass
 
     def read_files_with_bad_lines(self):
@@ -490,7 +519,7 @@ class FileTransformer:
 
 # ------ transformations -------
 
-    def try_parse_date_column_groupwise(self, date_columns: list[str], group_column: str):
+    def try_parse_date_column_groupwise(self, transformation_rules):
         """
         For each date column, detect a single date format per group (grouped by `group_column`)
         that validates all non-null values. If found, parse using that format; otherwise
@@ -520,23 +549,14 @@ class FileTransformer:
             else:
                 group[date_column] = group[date_column].apply(self.safe_date_parser)
             return group
+        
+        date_columns = transformation_rules.get('date_columns', [])
+        group_column = transformation_rules.get('group_column', '')
 
         print("----> Parsing date columns groupwise...")
         for date_column in date_columns:
             self.final_df = self.final_df.copy()
             self.final_df = self.final_df.groupby(group_column, group_keys=False).apply(parse_group).reset_index(drop=True)
-
-    def parse_dates(self, date_columns):
-        """
-        Parse and format the given date columns using `safe_date_parser`.
-
-        Parameters
-        ----------
-        date_columns : list[str]
-        """
-        print("----> Parse dates...")
-        for date_column in date_columns:
-            self.final_df[date_column] = self.final_df[date_column].apply(self.safe_date_parser)
 
     def safe_date_parser(self, x):
         """
@@ -700,7 +720,7 @@ class FileTransformer:
         
         return normalized
 
-    def parse_numbers(self, number_columns):
+    def parse_numbers(self, transformation_rules):
         """
         Normalize numeric columns using `safe_number_parser`.
 
@@ -710,10 +730,11 @@ class FileTransformer:
             Columns to normalize.
         """
         print("----> Parse numbers...")
+        number_columns = transformation_rules.get('number_columns', [])
         for number_column in number_columns:
             self.final_df[number_column] = self.final_df[number_column].apply(self.safe_number_parser)
 
-    def remove_null_or_blank_rows(self, columns = []):
+    def remove_null_or_blank_rows(self, transformation_rules):
         """
         Remove rows with all-null/all-blank values or (if columns specified) null/blank in those columns.
 
@@ -722,6 +743,7 @@ class FileTransformer:
         columns : list[str], optional
         """
         print("----> Removing null or blank rows...")
+        columns = transformation_rules.get('columns', [])
         if not columns: 
             self.final_df = self.final_df[~((self.final_df.isnull() | self.final_df.eq('')).all(axis=1))]
         else: 
@@ -729,7 +751,7 @@ class FileTransformer:
                 self.final_df = self.final_df[self.final_df[column].notnull()]
                 self.final_df = self.final_df[self.final_df[column] != '']
         
-    def remove_duplicates(self, columns = []):
+    def remove_duplicates(self, transformation_rules):
         """
         Drop duplicate rows globally or using a subset of columns.
 
@@ -738,10 +760,18 @@ class FileTransformer:
         columns : list[str], optional
         """
         print("----> Removing duplicates...")
+        columns = transformation_rules.get('columns', [])
         if not columns:
             self.final_df.drop_duplicates(inplace=True)
         else:
             self.final_df.drop_duplicates(subset=columns, inplace=True)
+
+    def split_columns_orchestrator(self, transformation_rule):
+        method = transformation_rule.get('method', '')
+        if method == 'pattern':
+            self.split_columns_by_pattern(transformation_rule)
+        elif method == 'character':
+            self.split_columns_by_characters(transformation_rule)
 
     def split_columns_by_pattern(self, columns: list[str], pattern: str, first_column: str = 'part1', second_column: str = 'part2'):
         """

@@ -155,13 +155,14 @@
       "type": "parse_numbers",
       "is_active": true,
       "apply_to_all_columns": true,
-      "columns":[]
+      "number_columns":[]
     },
     {
       "type": "parse_dates",
       "is_active": true,
-      "apply_to_all_columns": true,
-      "columns":[]
+      "apply_to_all_columns": false,
+      "date_columns":["order_date"],
+      "group_column": "file_name"
     },
     {
       "type": "clean_strings",
