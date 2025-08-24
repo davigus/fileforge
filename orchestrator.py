@@ -16,6 +16,7 @@ class Orchestrator:
         self.config = None
         self.schema = None
         self.transformations = None
+        self.filters = None
         self.outputs = None
         self.input_files = []
         self.strategy = None
@@ -32,6 +33,7 @@ class Orchestrator:
             for item in self.schema if item.get("normalized_column_name") and item.get("standard_column_name")
             }
         self.transformations = self.config.get("transformations", [])
+        self.transformations = self.config.get("filter_groups", [])
         self.outputs = self.config.get("outputs", [])
         self.is_valid_json = self.config_loader.validate()
 
@@ -45,7 +47,7 @@ class Orchestrator:
         self.strategy = strategy_manager.choose_strategy()
 
     def process_all_files(self):
-        self.transformer = FileTransformer(self.schema_mapping, self.transformations)
+        self.transformer = FileTransformer(self.schema_mapping, self.transformations, self.filters)
         self.output_writer = OutputWriter(self.outputs)
 
         if self.strategy == "bulk":
@@ -54,8 +56,9 @@ class Orchestrator:
                 df, log_rows, error_rows = self.transformer.load()
                 self.aggregator.add(df)
             combined_df = self.aggregator.get_combined_df()
-            final_df = self.transformer.apply_transformations(combined_df)  # trasformazioni vere
-            self.output_writer.write(final_df)
+            self.transformer.apply_transformations(combined_df)
+            final_df = self.transformer.apply_filters_and_merge_groups()
+            self.output_writer.write([final_df])
 
         elif self.strategy == "stream":
             for file in self.input_files:
@@ -63,8 +66,9 @@ class Orchestrator:
                 df, log_rows, error_rows = self.transformer.load(file)
                 self.aggregator.add(df)
                 combined_df = self.aggregator.get_combined_df()
-                final_df = self.transformer.apply_transformations(combined_df)  # trasformazioni vere
-                self.output_writer.write(final_df)
+                self.transformer.apply_transformations(combined_df)
+                final_df = self.transformer.apply_filters_and_merge_groups()
+                self.output_writer.write([final_df])
 
         elif self.strategy == "threaded":
             from concurrent.futures import ThreadPoolExecutor
@@ -78,8 +82,9 @@ class Orchestrator:
                 for df, log_rows, error_rows in results:
                     self.aggregator.add(df)
             combined_df = self.aggregator.get_combined_df()
-            final_df = self.transformer.apply_transformations(combined_df)  # trasformazioni vere
-            self.output_writer.write(final_df)
+            self.transformer.apply_transformations(combined_df)
+            final_df = self.transformer.apply_filters_and_merge_groups()
+            self.output_writer.write([final_df])
 
         else:
             raise ValueError("Unknown processing strategy")

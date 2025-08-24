@@ -12,9 +12,10 @@ import io
 class FileTransformer:
     """Loads and transforms individual input files into DataFrames."""
 
-    def __init__(self, schema, transformations):
+    def __init__(self, schema, transformations, filter_group):
         self.schema = schema
         self.transformations = transformations
+        self.filter_group = filter_group
         self.file_descriptor = None
         self.date_formats =  [    '%d/%m/%Y'
                             ,'%d-%m-%Y'
@@ -132,7 +133,33 @@ class FileTransformer:
                 case _:
                     print("Tranformation not set")
 
-        pass
+    def apply_filters_and_merge_groups(self):
+        """
+        Apply multiple sets of filters (groups) to `final_df`, then merge results (union).
+
+        Parameters
+        ----------
+        groups : list[dict]
+            Each group is a dict with:
+              - "filters": list of {column, filter_type, value}
+              - "logic": "and" | "or" (defaults to "and")
+        """
+        print("----> Filtering...")
+        dfs = []
+        for group in self.filters:
+            self.duplicated_df_for_filtering = self.final_df.copy()
+            
+            for f in group["filters"]:
+                self.add_filter(f["column"], f["filter_type"], f["value"])
+            
+            self.apply_filters(logic=group.get("logic", "and"))
+            dfs.append(self.duplicated_df_for_filtering)
+            self.duplicated_df_for_filtering = pd.DataFrame()
+
+        self.final_df = pd.concat(dfs, ignore_index=True)
+        self.reset_filters()
+
+        return self.final_df
 
     def read_files_with_bad_lines(self):
         """
@@ -210,7 +237,6 @@ class FileTransformer:
         missingColumnsList = list(setExtraColumns - setfirstStringList)
 
         return extraColumnsList, missingColumnsList
-
 
 # ------ csv -------
 
@@ -381,7 +407,6 @@ class FileTransformer:
             s = s.replace(';','') 
 
         return s
-
 
 # ------ xlsx -------
 
@@ -766,14 +791,14 @@ class FileTransformer:
         else:
             self.final_df.drop_duplicates(subset=columns, inplace=True)
 
-    def split_columns_orchestrator(self, transformation_rule):
-        method = transformation_rule.get('method', '')
+    def split_columns_orchestrator(self, transformation_rules):
+        method = transformation_rules.get('method', '')
         if method == 'pattern':
-            self.split_columns_by_pattern(transformation_rule)
+            self.split_columns_by_pattern(transformation_rules)
         elif method == 'character':
-            self.split_columns_by_characters(transformation_rule)
+            self.split_columns_by_characters(transformation_rules)
 
-    def split_columns_by_pattern(self, columns: list[str], pattern: str, first_column: str = 'part1', second_column: str = 'part2'):
+    def split_columns_by_pattern(self, transformation_rules):
         """
         Split text columns using a regex capture pattern into two parts.
         The second part replaces the original column; the second helper column is dropped.
@@ -787,6 +812,11 @@ class FileTransformer:
         second_column : str
         """
         print("----> Splitting columns by pattern...")
+        columns = transformation_rules.get('target_columns', [])
+        first_column = transformation_rules.get('first_columns_name', 'col1')
+        second_column = transformation_rules.get('second_columns_name', 'col2')
+        pattern = transformation_rules.get('pattern', '')
+
         for col in columns:
             if col in self.final_df.columns:
                 self.final_df[[f'{col}_{first_column}', f'{col}_{second_column}']] = self.final_df[col].str.extract(pattern)
@@ -794,7 +824,7 @@ class FileTransformer:
                 self.drop_columns([f'{col}_{second_column}'])  # Drop the second part column
                 #self.final_df.drop(columns=[f'{col}_{second_column}'], inplace=True)
 
-    def split_columns_by_characters(self, columns: list[str], split_char: str = '--', first_column: str = 'part1', second_column: str = 'part2'):
+    def split_columns_by_characters(self, transformation_rules):
         """
         Split text columns on the first occurrence of `split_char` into two new columns,
         then drop the original column.
@@ -807,6 +837,10 @@ class FileTransformer:
         second_column : str
         """
         print("----> Splitting columns by characters...")
+        columns = transformation_rules.get('target_columns', [])
+        first_column = transformation_rules.get('first_columns_name', 'col1')
+        second_column = transformation_rules.get('second_columns_name', 'col2')
+        split_char = transformation_rules.get('split_char', '--')
         for col in columns:
             if col in self.final_df.columns:
                 split_cols = self.final_df[col].str.split(split_char, n=1, expand=True)
@@ -815,7 +849,7 @@ class FileTransformer:
                 self.drop_columns([col])
                 #self.final_df.drop(columns=[col], inplace=True)
 
-    def drop_columns(self, columns: list[str]):
+    def drop_columns(self, transformation_rules):
         """
         Drop the provided list of columns if they exist in `final_df`.
 
@@ -824,9 +858,35 @@ class FileTransformer:
         columns : list[str]
         """
         print("----> Dropping unnecessary columns...")
+        columns = transformation_rules.get('columns', [])
         for col in columns:
             if col in self.final_df.columns:
                 self.final_df.drop(columns=[col], inplace=True)
+
+    def get_newest_value_order_by_column(self, transformation_rules):
+        """
+        For duplicated keys (`duplicated_columns`), keep the row with the newest `ordered_column`
+        by sorting descending and dropping duplicates.
+
+        Parameters
+        ----------
+        duplicated_columns : list[str]
+        ordered_column : str
+
+        Returns
+        -------
+        pandas.DataFrame
+            Deduplicated DataFrame without the ordering column.
+        """
+        print("----> Getting newest value by column...")
+        ordered_column = transformation_rules.get('ordered_column', '')
+        duplicated_columns = transformation_rules.get('duplicated_columns', [])
+
+        self.final_df = self.final_df.sort_values(by=ordered_column, ascending=False)
+        self.final_df = self.final_df.drop_duplicates(subset=duplicated_columns, keep='first')
+        return self.final_df.drop(columns=ordered_column)
+
+# ------ filters -------
 
     def reset_filters(self):
         """Clear the internal list of pending filters."""
@@ -907,48 +967,5 @@ class FileTransformer:
         self.duplicated_df_for_filtering = self.duplicated_df_for_filtering[final_cond].reset_index(drop=True)
         self.reset_filters()
 
-    def filter_and_merge_groups(self, groups: list[dict]):
-        """
-        Apply multiple sets of filters (groups) to `final_df`, then merge results (union).
 
-        Parameters
-        ----------
-        groups : list[dict]
-            Each group is a dict with:
-              - "filters": list of {column, filter_type, value}
-              - "logic": "and" | "or" (defaults to "and")
-        """
-        print("----> Filtering...")
-        dfs = []
-        for group in groups:
-            self.duplicated_df_for_filtering = self.final_df.copy()
-            
-            for f in group["filters"]:
-                self.add_filter(f["column"], f["filter_type"], f["value"])
-            
-            self.apply_filters(logic=group.get("logic", "and"))
-            dfs.append(self.duplicated_df_for_filtering)
-            self.duplicated_df_for_filtering = pd.DataFrame()
 
-        self.final_df = pd.concat(dfs, ignore_index=True)
-        self.reset_filters()
-
-    def get_newest_value_order_by_column(self, duplicated_columns, ordered_column):
-        """
-        For duplicated keys (`duplicated_columns`), keep the row with the newest `ordered_column`
-        by sorting descending and dropping duplicates.
-
-        Parameters
-        ----------
-        duplicated_columns : list[str]
-        ordered_column : str
-
-        Returns
-        -------
-        pandas.DataFrame
-            Deduplicated DataFrame without the ordering column.
-        """
-        print("----> Getting newest value by column...")
-        self.final_df = self.final_df.sort_values(by=ordered_column, ascending=False)
-        self.final_df = self.final_df.drop_duplicates(subset=duplicated_columns, keep='first')
-        return self.final_df.drop(columns=ordered_column)

@@ -94,12 +94,12 @@
       "output_file_path": ""
     },
     {
-      "output_type": "file",
+      "output_type": "cfile",
       "database_type": "",
       "database_name": "",
       "table_name": "",
       "output_file_name": "fatture_unificate",
-      "output_file_extension": ".parquet",
+      "output_file_extension": ".csv",
       "output_file_path": "C:/data/output/"
     }
   ],
@@ -198,17 +198,16 @@
       "type": "split_column",
       "method": "pattern",
       "is_active": true,
-      "parameters": {
-        "pattern": "",
-        "split_char": "",
-        "output_columns": ["col1", "col2"],
-        "target_columns": ["full_name"]
-      }
+      "pattern": "",
+      "split_char": "",
+      "first_columns_name": "col1",
+      "second_columns_name": "col2",
+      "target_columns": []
     },
     {
       "type": "drop_columns",
       "is_active": true,
-      "tcolumns": [
+      "columns": [
         "note"
       ]
     },
@@ -219,7 +218,7 @@
       "ordered_column": ""
     }
   ],
-    "filter_groups" : 
+  "filter_groups" : 
   [
     
     {
