@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 
 class InputFileDescriptor:
     """Holds metadata for an input file."""
@@ -7,7 +8,7 @@ class InputFileDescriptor:
         self.path = path
         self.config = config
         self.size = round(os.path.getsize(path) / 1_048_576, 3)
-        self.modified_date = os.path.getmtime(path)
+        self.modified_date = datetime.fromtimestamp(os.path.getmtime(path))
 
 
 class InputScanner:

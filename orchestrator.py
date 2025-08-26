@@ -33,18 +33,18 @@ class Orchestrator:
             for item in self.schema if item.get("normalized_column_name") and item.get("standard_column_name")
             }
         self.transformations = self.config.get("transformations", [])
-        self.transformations = self.config.get("filter_groups", [])
+        self.filters = self.config.get("filter_groups", [])
         self.outputs = self.config.get("outputs", [])
         self.is_valid_json = self.config_loader.validate()
 
     def discover_input_files(self):
         scanner = InputScanner(self.config)
-        scanner.scan()
-        self.input_files = scanner.input_files
+        self.input_files = scanner.scan()
 
     def select_processing_strategy(self):
-        strategy_manager = ProcessingStrategyManager(self.input_files)
-        self.strategy = strategy_manager.choose_strategy()
+        strategy_manager = ProcessingStrategyManager()
+        self.strategy = strategy_manager.choose_strategy(self.input_files)
+        print(f"Selected processing strategy: {self.strategy}")
 
     def process_all_files(self):
         self.transformer = FileTransformer(self.schema_mapping, self.transformations, self.filters)

@@ -24,9 +24,9 @@ class ConfigLoader:
             raise ValueError("Config and schema must be loaded before validation.")
         try:
             validate(instance=self.config, schema=self.schema)
-            print("✅ JSON is valid.")
+            print("JSON is valid.")
         except ValidationError as e:
-            print("❌ JSON is invalid:")
+            print("JSON is invalid:")
             print(e.message)
             return False
         

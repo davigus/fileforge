@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/fileforge-config.schema.json",
+  "title": "FileForge Config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["file_type", "is_active", "version", "inputs", "outputs", "schema", "transformations", "filter_groups"],
+  "properties": {
+    "file_type": { "type": "string", "minLength": 1 },
+    "is_active": { "type": "boolean" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+(\\.\\d+)?$" },
+
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/input" }
+    },
+
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/output" }
+    },
+
+    "schema": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/schema_map" }
+    },
+
+    "transformations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/transformation" }
+    },
+
+    "filter_groups": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/filter_group" }
+    }
+  },
+
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "folder_path",
+        "include_subfolders",
+        "file_filters",
+        "subfolders_to_include",
+        "extensions",
+        "include_root_folder",
+        "csv_separator",
+        "quoting_csv",
+        "first_row_search_str",
+        "first_row_to_skip_contain",
+        "first_row_to_skip_start_with",
+        "inner_comma_rx",
+        "block_rx"
+      ],
+      "properties": {
+        "folder_path": { "type": "string", "minLength": 1 },
+        "include_subfolders": { "type": "boolean" },
+        "file_filters": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/file_filter" }
+        },
+        "subfolders_to_include": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "extensions": {
+          "type": ["string", "array"],
+          "oneOf": [
+            { "type": "string", "pattern": "^\\.[A-Za-z0-9]+$" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^\\.[A-Za-z0-9]+$" }
+            }
+          ]
+        },
+        "include_root_folder": { "type": "boolean" },
+        "csv_separator": { "type": "string", "minLength": 1, "maxLength": 1 },
+        "quoting_csv": {
+          "type": ["integer", "string"],
+          "pattern": "^[0-9]+$"
+        },
+        "first_row_search_str": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "first_row_to_skip_contain": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "first_row_to_skip_start_with": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "inner_comma_rx": { "type": "string" },
+        "block_rx": { "type": "string" }
+      }
+    },
+
+    "file_filter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "filter_type", "value"],
+      "properties": {
+        "field": { "type": "string", "enum": ["file_name", "file_path"] },
+        "filter_type": {
+          "type": "string",
+          "enum": [
+            "contains",
+            "not_contains",
+            "equals",
+            "not_equals",
+            "starts_with",
+            "ends_with",
+            "isin",
+            "not_in"
+          ]
+        },
+        "value": {}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "filter_type": { "const": "isin" } }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              }
+            }
+          },
+          "else": {
+            "if": {
+              "properties": { "filter_type": { "const": "not_in" } }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" }
+                }
+              }
+            },
+            "else": {
+              "properties": { "value": { "type": "string" } }
+            }
+          }
+        }
+      ]
+    },
+
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "output_type",
+        "database_type",
+        "database_name",
+        "table_name",
+        "output_file_name",
+        "output_file_extension",
+        "output_file_path"
+      ],
+      "properties": {
+        "output_type": { "type": "string", "enum": ["file", "database"] },
+        "database_type": {
+          "type": "string",
+          "enum": ["", "sqlserver", "postgres", "mysql", "sqlite", "oracle"]
+        },
+        "database_name": { "type": "string" },
+        "table_name": { "type": "string" },
+        "output_file_name": { "type": "string" },
+        "output_file_extension": { "type": "string" },
+        "output_file_path": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "output_type": { "const": "file" } } },
+          "then": {
+            "required": ["output_file_name", "output_file_extension", "output_file_path"],
+            "properties": {
+              "output_file_name": { "minLength": 1 },
+              "output_file_extension": { "pattern": "^\\.[A-Za-z0-9]+$" },
+              "output_file_path": { "minLength": 1 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "output_type": { "const": "database" } } },
+          "then": {
+            "properties": {
+              "database_type": { "enum": ["sqlserver", "postgres", "mysql", "sqlite", "oracle"] },
+              "database_name": { "minLength": 1 },
+              "table_name": { "minLength": 1 },
+              "output_file_name": { "maxLength": 0 },
+              "output_file_extension": { "maxLength": 0 },
+              "output_file_path": { "maxLength": 0 }
+            }
+          }
+        }
+      ]
+    },
+
+    "schema_map": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["normalized_column_name", "standard_column_name"],
+      "properties": {
+        "normalized_column_name": { "type": "string", "minLength": 1 },
+        "standard_column_name": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "transformation_base": {
+      "type": "object",
+      "required": ["type", "is_active"],
+      "properties": {
+        "type": { "type": "string" },
+        "is_active": { "type": "boolean" },
+        "apply_to_all_columns": { "type": "boolean" },
+        "columns": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": true
+    },
+
+    "transformation": {
+      "oneOf": [
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            {
+              "properties": { "type": { "const": "parse_dates" } },
+              "required": ["date_columns"],
+              "properties": {
+                "date_columns": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "group_column": { "type": "string" }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            { "properties": { "type": { "const": "replace_null_values" } } }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            { "properties": { "type": { "const": "remove_null_or_blank_rows" } } }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            { "properties": { "type": { "const": "remove_duplicates" } } }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            { "properties": { "type": { "const": "remove_timezone_in_date_columns" } } }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            {
+              "properties": {
+                "type": { "const": "parse_numbers" },
+                "number_columns": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            { "properties": { "type": { "const": "drop_columns" } } }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            {
+              "properties": {
+                "type": { "const": "split_column" },
+                "method": { "type": "string", "enum": ["pattern", "char"] },
+                "pattern": { "type": "string" },
+                "split_char": { "type": "string", "maxLength": 1 },
+                "first_columns_name": { "type": "string", "minLength": 1 },
+                "second_columns_name": { "type": "string", "minLength": 1 },
+                "target_columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" }
+                }
+              },
+              "required": ["method", "first_columns_name", "second_columns_name", "target_columns"],
+              "anyOf": [
+                { "required": ["pattern"] },
+                { "required": ["split_char"] }
+              ]
+            }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/transformation_base" },
+            {
+              "properties": {
+                "type": { "const": "get_newest_value_order_by_column" },
+                "duplicated_columns": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "ordered_column": { "type": "string" }
+              },
+              "required": ["duplicated_columns", "ordered_column"]
+            }
+          ]
+        }
+      ]
+    },
+
+    "filter_group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logic", "filters"],
+      "properties": {
+        "logic": { "type": "string", "enum": ["and", "or"] },
+        "filters": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/column_filter" }
+        }
+      }
+    },
+
+    "column_filter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "filter_type", "value"],
+      "properties": {
+        "column": { "type": "string", "minLength": 1 },
+        "filter_type": {
+          "type": "string",
+          "enum": [
+            "contains",
+            "not_contains",
+            "equals",
+            "not_equals",
+            "starts_with",
+            "ends_with",
+            "isin",
+            "not_in"
+          ]
+        },
+        "value": {}
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "filter_type": { "enum": ["isin", "not_in"] } } },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": ["string", "number", "boolean"] }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value": { "type": ["string", "number", "boolean"] }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

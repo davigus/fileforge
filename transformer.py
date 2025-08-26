@@ -68,7 +68,7 @@ class FileTransformer:
         
         df_file['file_name'] = file_name
         df_file['file_path'] = folder_path
-        df_file['modified_date'] = file.modified_date
+        df_file['modified_date'] = self.file_descriptor.modified_date
 
         schema_cols = list(dict.fromkeys(self.schema.values()))
         df_file = df_file.reindex(columns=schema_cols)
@@ -77,7 +77,7 @@ class FileTransformer:
         log_row = {
             'file_name': file_name,
             'file_path': folder_path,
-            'modified_date': file.modified_date,
+            'modified_date': self.file_descriptor.modified_date,
             'cleaned_lines_count': len(df_file),
             'df_lines_count': cleaned_lines_count,
             'extra_columns': "-".join(extra),
@@ -105,8 +105,12 @@ class FileTransformer:
         """Apply transformations to a dataframe"""
         self.final_df = df
 
+        print("----> Transforming...")
+
         for transformation in self.transformations:
-            if transformation.get('is_active', False):
+            is_active = transformation.get('is_active', False)
+
+            if not is_active:
                 continue
 
             transformation_name = transformation.get('type', '')
@@ -132,33 +136,45 @@ class FileTransformer:
                     self.get_newest_value_order_by_column(transformation)
                 case _:
                     print("Tranformation not set")
+        
+        print(f"----> Dataframe transformed, {len(self.final_df)} rows")
+
 
     def apply_filters_and_merge_groups(self):
         """
         Apply multiple sets of filters (groups) to `final_df`, then merge results (union).
-
-        Parameters
-        ----------
-        groups : list[dict]
-            Each group is a dict with:
-              - "filters": list of {column, filter_type, value}
-              - "logic": "and" | "or" (defaults to "and")
         """
         print("----> Filtering...")
         dfs = []
         for group in self.filters:
             self.duplicated_df_for_filtering = self.final_df.copy()
-            
+
             for f in group["filters"]:
                 self.add_filter(f["column"], f["filter_type"], f["value"])
-            
+
             self.apply_filters(logic=group.get("logic", "and"))
-            dfs.append(self.duplicated_df_for_filtering)
+            result = self.duplicated_df_for_filtering
+
+            # keep only non-empty results
+            if result is not None and not result.empty:
+                dfs.append(result)
+
+            # reset working copy for next group
             self.duplicated_df_for_filtering = pd.DataFrame()
 
-        self.final_df = pd.concat(dfs, ignore_index=True)
-        self.reset_filters()
+        if dfs:
+            # union of all matched groups
+            self.final_df = pd.concat(dfs, ignore_index=True, sort=False)
+            # optional: remove duplicates after union
+            # self.final_df = self.final_df.drop_duplicates(ignore_index=True)
+        else:
+            # no group matched -> return an empty DF with same columns
+            self.final_df = self.final_df.iloc[0:0].copy()
+            # or: self.final_df = pd.DataFrame(columns=self.final_df.columns)
+            # and maybe log a warning
+            # print("Warning: no filter groups produced rows.")
 
+        self.reset_filters()
         return self.final_df
 
     def read_files_with_bad_lines(self):
@@ -187,14 +203,14 @@ class FileTransformer:
         cleaned_file = ''
         cleaned_lines_count_var = 0
         file_check = ''
-        csv_separator = self.file_descriptor.config.params.get('csv_separator', ",")
-        quoting_csv = int(self.file_descriptor.config.params.get('quoting_csv', 3))
+        csv_separator = self.file_descriptor.config.get('csv_separator', ",")
+        quoting_csv = int(self.file_descriptor.config.get('quoting_csv', 3))
 
         if str(full_file_name).lower().endswith('csv'):
-            cleaned_file, cleaned_lines_count_var, file_check = self.normalize_csv_file()
+            cleaned_file, cleaned_lines_count_var, file_check = self.normalize_csv_file(full_file_name)
         
         elif str(full_file_name).lower().endswith('xlsx'):
-            cleaned_file, cleaned_lines_count_var, file_check = self.normalize_xlsx_file()
+            cleaned_file, cleaned_lines_count_var, file_check = self.normalize_xlsx_file(full_file_name)
 
         if file_check == '':
             df = pd.read_csv(io.StringIO(cleaned_file), 
@@ -264,10 +280,10 @@ class FileTransformer:
             cleaned_lines_count_var = 0  # Initialize cleaned_lines_count_var to 0
 
             file_check = ""
-            search_str = self.file_descriptor.config.params.get('first_row_search_str', [])
-            first_row_to_skip_contain = self.file_descriptor.config.params.get('first_row_to_skip_contain', [])
-            first_row_to_skip_start_with = self.file_descriptor.config.params.get('first_row_to_skip_start_with', [])
-            inner_comma_rx_str = self.file_descriptor.config.params.get('inner_comma_rx', '')
+            search_str = self.file_descriptor.config.get('first_row_search_str', [])
+            first_row_to_skip_contain = self.file_descriptor.config.get('first_row_to_skip_contain', [])
+            first_row_to_skip_start_with = self.file_descriptor.config.get('first_row_to_skip_start_with', [])
+            inner_comma_rx_str = self.file_descriptor.config.get('inner_comma_rx', '')
             inner_comma_rx = re.compile(inner_comma_rx_str) if inner_comma_rx_str else None
 
             for i, line in enumerate(f):
@@ -318,10 +334,10 @@ class FileTransformer:
             inner = re.sub(r'\s{2,}', ' ', inner)   # compact redundant spaces
             return f'{quotes}{inner}{quotes}'
             
-        inner_comma_rx_str = self.file_descriptor.config.params.get('inner_comma_rx', '')
+        inner_comma_rx_str = self.file_descriptor.config.get('inner_comma_rx', '')
         inner_comma_rx = re.compile(inner_comma_rx_str) if inner_comma_rx_str else None
 
-        block_rx = self.file_descriptor.config.params.get('block_rx', '')
+        block_rx = self.file_descriptor.config.get('block_rx', '')
 
         return block_rx.sub(_repl, s)
 
@@ -390,7 +406,7 @@ class FileTransformer:
         -------
         str
         """
-        csv_separator = self.file_descriptor.config.params.get('csv_separator', ",")
+        csv_separator = self.file_descriptor.config.get('csv_separator', ",")
 
         s = re.sub(r"\s+", "", s)
         s = s.upper()
@@ -429,8 +445,8 @@ class FileTransformer:
         def normalize_sheet_name(name):
             return re.sub(r'[^A-Z0-9]', '', name.upper())
         
-        sheet_name = normalize_sheet_name(self.file_descriptor.config.params.get('xlsx_sheet_name', ''))
-        search_str = self.file_descriptor.config.params.get('first_row_search_str', [])
+        sheet_name = normalize_sheet_name(self.file_descriptor.config.get('xlsx_sheet_name', ''))
+        search_str = self.file_descriptor.config.get('first_row_search_str', [])
         
         wb = load_workbook(filename=file_name, read_only=True)
         normalized_sheets = {normalize_sheet_name(name): name for name in wb.sheetnames}
@@ -451,8 +467,8 @@ class FileTransformer:
         cleaned_lines_count_var = 0  # Initialize cleaned_lines_count_var to 0
 
         file_check = ""
-        first_row_to_skip_contain = self.file_descriptor.config.params.get('first_row_to_skip_contain', [])
-        first_row_to_skip_start_with = self.file_descriptor.config.params.get('first_row_to_skip_start_with', [])
+        first_row_to_skip_contain = self.file_descriptor.config.get('first_row_to_skip_contain', [])
+        first_row_to_skip_start_with = self.file_descriptor.config.get('first_row_to_skip_start_with', [])
         
         for row in ws.iter_rows(values_only=True):
             
@@ -647,20 +663,6 @@ class FileTransformer:
             if col in self.final_df.columns:          
                 self.final_df[col] = self.final_df[col].apply(lambda x: tz_rx.sub('', x).strip() if isinstance(x, str) else x)
 
-    def replace_comma(self, val):
-        """
-        Replace inner placeholder '$comma$' with a literal comma.
-
-        Parameters
-        ----------
-        val : Any
-
-        Returns
-        -------
-        Any
-        """
-        return val.replace('$comma$', ',') if isinstance(val, str) and '$comma$' in val else val
-
     def replace_null_values(self, val):
         """
         Normalize null-like values to Python None.
@@ -697,20 +699,6 @@ class FileTransformer:
                     self.final_df[column] = self.final_df[column].apply(self.replace_null_values)
         else:
             self.final_df = self.final_df.applymap(self.replace_null_values) 
-
-    def replace_quotes(self, val):
-        """
-        Replace inner placeholder '$quotes$' back to a literal double quote.
-
-        Parameters
-        ----------
-        val : Any
-
-        Returns
-        -------
-        Any
-        """
-        return val.replace('$quotes$', '"') if isinstance(val, str) and '$quotes$' in val else val
 
     def safe_number_parser(self, s: str) -> str:
         """
@@ -821,8 +809,7 @@ class FileTransformer:
             if col in self.final_df.columns:
                 self.final_df[[f'{col}_{first_column}', f'{col}_{second_column}']] = self.final_df[col].str.extract(pattern)
                 self.final_df[col] = self.final_df[f'{col}_{second_column}'].combine_first(self.final_df[col])
-                self.drop_columns([f'{col}_{second_column}'])  # Drop the second part column
-                #self.final_df.drop(columns=[f'{col}_{second_column}'], inplace=True)
+                self.final_df.drop(columns=[f'{col}_{first_column}', f'{col}_{second_column}'], inplace=True)
 
     def split_columns_by_characters(self, transformation_rules):
         """
@@ -846,8 +833,7 @@ class FileTransformer:
                 split_cols = self.final_df[col].str.split(split_char, n=1, expand=True)
                 self.final_df[first_column] = split_cols[0]
                 self.final_df[second_column] = split_cols[1] if 1 in split_cols.columns else None
-                self.drop_columns([col])
-                #self.final_df.drop(columns=[col], inplace=True)
+                self.final_df.drop(columns=[col], inplace=True)
 
     def drop_columns(self, transformation_rules):
         """

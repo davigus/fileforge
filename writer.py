@@ -2,13 +2,14 @@ import time
 import pandas as pd
 import csv
 import os
+from pathlib import Path
 
 class OutputWriter:
     """Handles writing final DataFrames to configured outputs."""
 
-    def __init__(self, outputs, dataframes):
+    def __init__(self, outputs, dataframes = None):
         self.outputs = outputs
-        self.dataframes = None
+        self.dataframes = dataframes
 
     def write(self, dataframes):
         """Write the given DataFrame to the defined outputs."""
@@ -20,7 +21,7 @@ class OutputWriter:
             output_type = output.get('output_type', 'Output Not Specified')
             
             if output_type == "file":
-                self.dataframes_to_csv(output)
+                self.file_manager(output)
             elif output_type == "database":
                 print("to do")
             else:
@@ -30,12 +31,16 @@ class OutputWriter:
     # ------ files -------    
     def file_manager(self, output):
 
-        full_path = output.get("output_file_path", '')
-        file_extension = output.get("output_file_extension", '')
-        file_name = os.path.join(full_path, output.get("file_name", []) + file_extension) 
+        
+        full_path = Path(output.get("output_file_path", ""))
+        file_extension = output.get("output_file_extension", "")
+        file_name = output.get("output_file_name", "")
+        
+        file_name = full_path / f"{file_name}{file_extension}"
+        print(f"Output file: {file_name}")
 
         match file_extension:
-            case "csv":
+            case ".csv":
                 self.dataframes_to_csv(file_name)
             case _:
                 print('file extension not matched')
@@ -82,7 +87,7 @@ class OutputWriter:
                     raise e
  
     # ------ parquet -------    
-    def dataframes_to_csv(self, file_name = ''):
+    def dataframes_to_parquet(self, file_name = ''):
         """
         Export one or more DataFrames to parquet using retry logic.
         
@@ -91,7 +96,7 @@ class OutputWriter:
         dataframes : list[pandas.DataFrame], optional
         file_names : list[str | Path], optional
         """
-        print("Export data to csv files...")
+        print("Export data to parquet files...")
         if not self.dataframes:
             return
 

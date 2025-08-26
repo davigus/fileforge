@@ -1,10 +1,10 @@
 {
-  "file_type": "csv",
+  "file_type": "orders",
   "is_active": true,
   "version": "1.0",
-  "inputs": [
+  "inputs": [ 
     {
-      "folder_path": "C:/data/input/clienti/",
+      "folder_path": "./test_files/orders",
       "include_subfolders": false,
       "file_filters": [
         {
@@ -22,21 +22,19 @@
         "storico",
         "mensili"
       ],
-      "extensions": [
-        ".csv"
-      ],
+      "extensions": ".csv",
       "include_root_folder": true,
       "csv_separator" : ",",
       "quoting_csv" : "3",
-      "first_row_search_str": [],
-      "first_row_to_skip_contain": [],
+      "first_row_search_str": ["ORDERNUMBER", "NUMEROORDINE"],
+      "first_row_to_skip_contain": ["RIGADITEST"],
       "first_row_to_skip_start_with": [],
       "inner_comma_rx" : "",
       "block_rx": ""
     },
     {
-      "folder_path": "C:/data/input/ordini/",
-      "include_subfolders": false,
+      "folder_path": "./test_files/orders",
+      "include_subfolders": true,
       "file_filters": [
         {
           "field": "file_name",
@@ -49,40 +47,27 @@
           "value": "bozze"
         }
       ],
-      "subfolders_to_include": [],
-      "extensions": [
-        ".xlsx"
-      ],
-      "include_root_folder": false
-    },
-    {
-      "folder_path": "/mnt/shared/invoices/",
-      "include_subfolders": false,
-      "file_filters": [],
-      "subfolders_to_include": [
-        "2024",
-        "2025"
-      ],
-      "extensions": [
-        ".csv",
-        ".txt"
-      ],
-      "include_root_folder": true,
-      "first_row_search_str": [],
-      "first_row_to_skip_contain": [],
+      "subfolders_to_include": ["2023", "2024"],
+      "extensions": ".xlsx",
+      "include_root_folder": false,
+      "csv_separator" : ",",
+      "quoting_csv" : "3",
+      "first_row_search_str": ["ORDERNUMBER", "NUMEROORDINE"],
+      "first_row_to_skip_contain": ["RIGADITEST"],
       "first_row_to_skip_start_with": [],
-      "xlsx_sheet_name":""
+      "inner_comma_rx" : "",
+      "block_rx": ""
     }
   ],
   "outputs": [
     {
-      "output_type": "database",
-      "database_type": "postgresql",
-      "database_name": "analytics_db",
-      "table_name": "clienti",
-      "output_file_name": "",
-      "output_file_extension": "",
-      "output_file_path": ""
+      "output_type": "file",
+      "database_type": "",
+      "database_name": "",
+      "table_name": "",
+      "output_file_name": "cleaned_orders",
+      "output_file_extension": ".csv",
+      "output_file_path": "./test_files/orders/cleaned/"
     },
     {
       "output_type": "database",
@@ -92,15 +77,6 @@
       "output_file_name": "",
       "output_file_extension": "",
       "output_file_path": ""
-    },
-    {
-      "output_type": "cfile",
-      "database_type": "",
-      "database_name": "",
-      "table_name": "",
-      "output_file_name": "fatture_unificate",
-      "output_file_extension": ".csv",
-      "output_file_path": "C:/data/output/"
     }
   ],
   "schema": [
@@ -129,12 +105,20 @@
       "standard_column_name": "order_date"
     },
     {
+      "normalized_column_name": "DATAORDINE",
+      "standard_column_name": "order_date"
+    },
+    {
       "normalized_column_name": "AMOUNT",
       "standard_column_name": "order_amount"
     },
     {
       "normalized_column_name": "IMPORTO",
       "standard_column_name": "order_amount"
+    },
+    {
+      "normalized_column_name": "ORDERVALUE",
+      "standard_column_name": "order_value"
     },
     {
       "normalized_column_name": "FILEPATH",
@@ -147,28 +131,20 @@
     {
       "normalized_column_name": "MODIFIEDDATE",
       "standard_column_name": "modified_date"
+    },
+    {
+      "normalized_column_name": "NOTE",
+      "standard_column_name": "note"
     }
   ]
   ,
   "transformations": [
-    {
-      "type": "parse_numbers",
-      "is_active": true,
-      "apply_to_all_columns": true,
-      "number_columns":[]
-    },
     {
       "type": "parse_dates",
       "is_active": true,
       "apply_to_all_columns": false,
       "date_columns":["order_date"],
       "group_column": "file_name"
-    },
-    {
-      "type": "clean_strings",
-      "is_active": true,
-      "apply_to_all_columns": true,
-      "columns":[]
     },
     {
       "type": "replace_null_values",
@@ -180,13 +156,13 @@
       "type": "remove_null_or_blank_rows",
       "is_active": true,
       "apply_to_all_columns": true,
-      "columns":[]
+      "columns":["order_number"]
     },
     {
       "type": "remove_duplicates",
       "is_active": true,
       "apply_to_all_columns": true,
-      "columns":[]
+      "columns":["order_number"]
     },
     {
       "type": "remove_timezone_in_date_columns",
@@ -200,9 +176,15 @@
       "is_active": true,
       "pattern": "",
       "split_char": "",
-      "first_columns_name": "col1",
-      "second_columns_name": "col2",
-      "target_columns": []
+      "first_columns_name": "order_currency",
+      "second_columns_name": "order_amount",
+      "target_columns": ["order_value"]
+    },
+    {
+      "type": "parse_numbers",
+      "is_active": true,
+      "apply_to_all_columns": true,
+      "number_columns":[]
     },
     {
       "type": "drop_columns",
@@ -213,7 +195,7 @@
     },
     {
       "type": "get_newest_value_order_by_column",
-      "is_active": true,
+      "is_active": false,
       "duplicated_columns":[],
       "ordered_column": ""
     }
@@ -224,14 +206,14 @@
     {
         "logic": "or",
         "filters": [
-            {"column": "file_path", "filter_type": "contains", "value": "Automatic"}
+            {"column": "file_path", "filter_type": "not_contains", "value": "2023"}
         ]
     },
     {
         "logic": "and",
         "filters": [
-            {"column": "file_path", "filter_type": "contains", "value": "Historical"},
-            {"column": "dispute_status", "filter_type": "isin", "value": ["open", "opened", "closed with debit", "closed"]}
+            {"column": "file_path", "filter_type": "contains", "value": "orders"},
+            {"column": "file_name", "filter_type": "isin", "value": ["q1_2024", "q4_2024"]}
         ]
     }
   ]
