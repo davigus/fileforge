@@ -18,10 +18,7 @@
           "value": "old"
         }
       ],
-      "subfolders_to_include": [
-        "storico",
-        "mensili"
-      ],
+      "subfolders_to_include": ["2025"],
       "extensions": ".csv",
       "include_root_folder": true,
       "csv_separator" : ",",
@@ -112,6 +109,14 @@
       "standard_column_name": "order_value"
     },
     {
+      "normalized_column_name": "ORDERCURRCENCY",
+      "standard_column_name": "order_currency"
+    },
+    {
+      "normalized_column_name": "ORDERCAMOUNT",
+      "standard_column_name": "order_amount"
+    },
+    {
       "normalized_column_name": "FILEPATH",
       "standard_column_name": "file_path"
     },
@@ -180,7 +185,7 @@
     {
       "type": "drop_columns",
       "is_active": true,
-      "columns": ["note"]
+      "columns": ["note", "order_value"]
     },
     {
       "type": "get_newest_value_order_by_column",
@@ -202,7 +207,7 @@
         "logic": "and",
         "filters": [
             {"column": "file_path", "filter_type": "contains", "value": "orders"},
-            {"column": "file_name", "filter_type": "isin", "value": ["q1_2024", "q4_2024"]}
+            {"column": "file_name", "filter_type": "isin", "value": ["q1_2024.xlsx", "q4_2024.xslx", "q1_2025.csv"] }
         ]
     }
   ]

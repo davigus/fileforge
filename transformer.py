@@ -118,42 +118,58 @@ class FileTransformer:
             match transformation_name:
                 case "parse_numbers":
                     self.parse_numbers(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "parse_dates":
                     self.try_parse_date_column_groupwise(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "replace_null_values":
                     self.replace_null_values_in_df(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "remove_null_or_blank_rows":
                     self.remove_null_or_blank_rows(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "remove_duplicates":
                     self.remove_duplicates(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "remove_timezone_in_date_columns":
                     self.remove_timezone_from_date_columns(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "split_column":
                     self.split_columns_orchestrator(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "drop_columns":
                     self.drop_columns(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case "get_newest_value_order_by_column":
                     self.get_newest_value_order_by_column(transformation)
+                    print(f"----> Dataframe transformed, {len(self.final_df)} rows")
                 case _:
                     print("Tranformation not set")
         
-        print(f"----> Dataframe transformed, {len(self.final_df)} rows")
-
+        print(f"----> End of transformations, {len(self.final_df)} rows")
 
     def apply_filters_and_merge_groups(self):
         """
         Apply multiple sets of filters (groups) to `final_df`, then merge results (union).
         """
         print("----> Filtering...")
-        dfs = []
-        for group in self.filters:
-            self.duplicated_df_for_filtering = self.final_df.copy()
 
-            for f in group["filters"]:
+        if self.filter_group is None or len(self.filter_group) == 0:
+            print("----> No filter groups defined, skipping filtering step.")
+            return self.final_df
+        
+        dfs = []
+        for group in self.filter_group:
+            self.duplicated_df_for_filtering = self.final_df.copy()
+            print(f"----> Applying filter: {group}")
+
+            for f in group["filters"]:    
                 self.add_filter(f["column"], f["filter_type"], f["value"])
 
             self.apply_filters(logic=group.get("logic", "and"))
             result = self.duplicated_df_for_filtering
+
+            print(f"----> Filtered group produced {len(result)} rows")
 
             # keep only non-empty results
             if result is not None and not result.empty:
@@ -165,13 +181,10 @@ class FileTransformer:
         if dfs:
             # union of all matched groups
             self.final_df = pd.concat(dfs, ignore_index=True, sort=False)
-            # optional: remove duplicates after union
-            # self.final_df = self.final_df.drop_duplicates(ignore_index=True)
+            self.final_df = self.final_df.drop_duplicates(ignore_index=True)
         else:
             # no group matched -> return an empty DF with same columns
             self.final_df = self.final_df.iloc[0:0].copy()
-            # or: self.final_df = pd.DataFrame(columns=self.final_df.columns)
-            # and maybe log a warning
             # print("Warning: no filter groups produced rows.")
 
         self.reset_filters()
@@ -806,11 +819,22 @@ class FileTransformer:
         pattern = transformation_rules.get('pattern', '')
 
         for col in columns:
-            if col in self.final_df.columns:
-                self.final_df[[f'{col}_{first_column}', f'{col}_{second_column}']] = self.final_df[col].str.extract(pattern)
-                self.final_df[col] = self.final_df[f'{col}_{second_column}'].combine_first(self.final_df[col])
-                self.final_df.drop(columns=[f'{col}_{first_column}', f'{col}_{second_column}'], inplace=True)
+            if col in self.final_df.columns:                 
+                self.final_df[[f"_{first_column}", f"_{second_column}"]] = self.final_df[col].str.extract(pattern)
+                self.final_df[col] = self.final_df[second_column].combine_first(self.final_df[col])
 
+                if first_column in self.final_df.columns:
+                    self.final_df[first_column] = self.final_df[f"_{first_column}"].combine_first(self.final_df[first_column])
+                else:
+                    self.final_df[first_column] = self.final_df[f"_{first_column}"]
+                if second_column in self.final_df.columns:
+                    self.final_df[second_column] = self.final_df[f"_{second_column}"].combine_first(self.final_df[second_column])
+                else:
+                    self.final_df[second_column] = self.final_df[f"_{second_column}"]
+
+                self.final_df.drop(f"_{first_column}", axis=1, inplace=True)
+                self.final_df.drop(f"_{second_column}", axis=1, inplace=True)
+                
     def split_columns_by_characters(self, transformation_rules):
         """
         Split text columns on the first occurrence of `split_char` into two new columns,
@@ -833,7 +857,6 @@ class FileTransformer:
                 split_cols = self.final_df[col].str.split(split_char, n=1, expand=True)
                 self.final_df[first_column] = split_cols[0]
                 self.final_df[second_column] = split_cols[1] if 1 in split_cols.columns else None
-                self.final_df.drop(columns=[col], inplace=True)
 
     def drop_columns(self, transformation_rules):
         """

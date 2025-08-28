@@ -34,7 +34,7 @@ class InputScanner:
                         dirs[:] = [d for d in dirs if d in subfolders_to_include]
                     for file in files:
                         # Check extension
-                        if extensions and not any(file.endswith(ext) for ext in extensions):
+                        if extensions and not file.endswith(extensions):
                             continue
                         # Apply file filters
                         if not self._apply_file_filters(file, file_filters):
@@ -49,7 +49,7 @@ class InputScanner:
                             full_path = os.path.join(folder_path, file)
                             if os.path.isfile(full_path):
                                 # Check extension
-                                if extensions and not any(file.endswith(ext) for ext in extensions):
+                                if extensions and not file.endswith(extensions):
                                     continue
                                 # Apply file filters
                                 if not self._apply_file_filters(file, file_filters):
@@ -65,7 +65,7 @@ class InputScanner:
                                 full_path = os.path.join(subfolder_path, file)
                                 if os.path.isfile(full_path):
                                     # Check extension
-                                    if extensions and not any(file.endswith(ext) for ext in extensions):
+                                    if extensions and not file.endswith(extensions):
                                         continue
                                     # Apply file filters
                                     if not self._apply_file_filters(file, file_filters):

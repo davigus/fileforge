@@ -22,11 +22,11 @@ def main():
 
     for config_path in config_files:
         print(f"Running pipeline for config: {config_path}")
-        #try:
-        orchestrator = Orchestrator(config_path, schema_path)
-        orchestrator.run()
-        #except Exception as e:
-        #    print(f"Failed to process {config_path}: {e}")
+        try:
+            orchestrator = Orchestrator(config_path, schema_path)
+            orchestrator.run()
+        except Exception as e:
+            print(f"Failed to process {config_path}: {e}")
 
 if __name__ == "__main__":
     main()

@@ -5,6 +5,7 @@ from transformer import FileTransformer
 from aggregator import DataAggregator
 from writer import OutputWriter
 from strategy import ProcessingStrategyManager
+from pathlib import Path
 
 class Orchestrator:
     """Coordinates the ETL pipeline execution."""
@@ -52,8 +53,11 @@ class Orchestrator:
 
         if self.strategy == "bulk":
             for file in self.input_files:
+                file_name = (Path(file.path)).name
+                print(f"--> Processing file: {file_name}")
                 self.transformer.file_descriptor = file
                 df, log_rows, error_rows = self.transformer.load()
+                print(f"--> Rows in file: {file_name}: {len(df)}")
                 self.aggregator.add(df)
             combined_df = self.aggregator.get_combined_df()
             self.transformer.apply_transformations(combined_df)
@@ -62,8 +66,11 @@ class Orchestrator:
 
         elif self.strategy == "stream":
             for file in self.input_files:
+                file_name = (Path(file.path)).name
+                print(f"--> Processing file: {file_name}")
                 self.transformer.file_descriptor = file
                 df, log_rows, error_rows = self.transformer.load(file)
+                print(f"--> Rows in file: {file_name}: {len(df)}")
                 self.aggregator.add(df)
                 combined_df = self.aggregator.get_combined_df()
                 self.transformer.apply_transformations(combined_df)

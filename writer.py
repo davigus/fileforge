@@ -39,6 +39,10 @@ class OutputWriter:
         file_name = full_path / f"{file_name}{file_extension}"
         print(f"Output file: {file_name}")
 
+        if os.path.exists(file_name):
+            os.remove(file_name)
+            print(f"Existing file {file_name} removed.")
+
         match file_extension:
             case ".csv":
                 self.dataframes_to_csv(file_name)
@@ -100,7 +104,7 @@ class OutputWriter:
         if not self.dataframes:
             return
 
-        file_names = [file_name] #f"{file_name}_logs", f"{file_name}_errors" --> quando li gestirò
+        file_names = [file_name] #f"{file_name}_logs", f"{file_name}_errors" --> TODO 
 
         for dataframe, file_name in zip(self.dataframes, file_names):
             print(f"----> {file_name}")            
