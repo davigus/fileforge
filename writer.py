@@ -56,7 +56,6 @@ class OutputWriter:
 
         Parameters
         ----------
-        dataframes : list[pandas.DataFrame], optional
         file_names : list[str | Path], optional
         """
         print("Export data to csv files...")

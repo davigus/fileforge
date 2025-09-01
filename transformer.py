@@ -102,7 +102,11 @@ class FileTransformer:
         return df_file, log_row, error_rows
 
     def apply_transformations(self, df):
-        """Apply transformations to a dataframe"""
+        """Apply transformations to a dataframe
+        Parameters
+        ----------
+        df : Dataframe | Dataframe to transform
+        """
         self.final_df = df
 
         print("----> Transforming...")
@@ -194,10 +198,6 @@ class FileTransformer:
         """
         Load a CSV/XLSX as cleaned CSV string and then into a DataFrame.
         Collect badly-formed lines (wrong number of columns) into a list.
-
-        Parameters
-        ----------
-        file_descriptor : str | Path
 
         Returns
         -------
@@ -347,10 +347,10 @@ class FileTransformer:
             inner = re.sub(r'\s{2,}', ' ', inner)   # compact redundant spaces
             return f'{quotes}{inner}{quotes}'
             
-        inner_comma_rx_str = self.file_descriptor.config.get('inner_comma_rx', '')
+        inner_comma_rx_str = self.file_descriptor.config.get('inner_comma_rx', '') # (?<=[^"\s])\s*,\s*(?=[^"\s"]?)
         inner_comma_rx = re.compile(inner_comma_rx_str) if inner_comma_rx_str else None
 
-        block_rx = self.file_descriptor.config.get('block_rx', '')
+        block_rx = self.file_descriptor.config.get('block_rx', '') # params['block_rx'] = re.compile(r'("{1,})(.*?)(\1)', re.DOTALL)
 
         return block_rx.sub(_repl, s)
 
@@ -581,8 +581,7 @@ class FileTransformer:
 
         Parameters
         ----------
-        date_columns : list[str]
-        group_column : str
+        transformation_rules obj | transformation params (columns to cast, columns used for grouping: usually filename)
         """
 
         def detect_format(series: pd.Series) -> str | None:
@@ -695,17 +694,17 @@ class FileTransformer:
             return None
         return val
     
-    def replace_null_values_in_df(self, columns = []):
+    def replace_null_values_in_df(self, transformation_rules):
         """
         Apply `replace_null_values` to the whole DataFrame or only selected columns.
 
         Parameters
         ----------
-        columns : list[str], optional
+        transformation_rules obj | transformation params (columns to replace)
             If provided, only these columns are normalized.
         """
         print('----> Replace null values...')
-
+        columns = transformation_rules.get('columns', [])
         if columns:
             for column in columns:
                 if column in self.final_df.columns:
@@ -752,8 +751,8 @@ class FileTransformer:
 
         Parameters
         ----------
-        number_columns : list[str]
-            Columns to normalize.
+        transformation_rules obj | transformation params (number_columns to parse)
+            If provided, only these columns are normalized.
         """
         print("----> Parse numbers...")
         number_columns = transformation_rules.get('number_columns', [])
@@ -766,7 +765,8 @@ class FileTransformer:
 
         Parameters
         ----------
-        columns : list[str], optional
+        transformation_rules obj | transformation params (columns to check)
+            If provided, only these columns are checked.
         """
         print("----> Removing null or blank rows...")
         columns = transformation_rules.get('columns', [])
@@ -783,7 +783,8 @@ class FileTransformer:
 
         Parameters
         ----------
-        columns : list[str], optional
+        transformation_rules obj | transformation params (columns to check)
+            If provided, only these columns are checked.
         """
         print("----> Removing duplicates...")
         columns = transformation_rules.get('columns', [])
@@ -793,6 +794,12 @@ class FileTransformer:
             self.final_df.drop_duplicates(subset=columns, inplace=True)
 
     def split_columns_orchestrator(self, transformation_rules):
+        """
+        Choose the split type based on method param in transformation_rules
+        Parameters
+        ----------
+        transformation_rules obj | transformation params (method, column to split, chars or pattern used to split)
+        """
         method = transformation_rules.get('method', '')
         if method == 'pattern':
             self.split_columns_by_pattern(transformation_rules)
@@ -806,11 +813,13 @@ class FileTransformer:
 
         Parameters
         ----------
-        columns : list[str]
-        pattern : str
-            Regex with two capturing groups.
-        first_column : str
-        second_column : str
+        transformation rules obj | transformation params(
+                                        columns : list[str]
+                                        pattern : str
+                                            Regex with two capturing groups.
+                                        first_column : str
+                                        second_column : str
+                                        )
         """
         print("----> Splitting columns by pattern...")
         columns = transformation_rules.get('target_columns', [])
@@ -842,10 +851,12 @@ class FileTransformer:
 
         Parameters
         ----------
-        columns : list[str]
-        split_char : str
-        first_column : str
-        second_column : str
+        transformation rules obj | transformation params(
+                        columns : list[str]
+                        split_char : str
+                        first_column : str
+                        second_column : str
+                        )
         """
         print("----> Splitting columns by characters...")
         columns = transformation_rules.get('target_columns', [])
@@ -864,7 +875,7 @@ class FileTransformer:
 
         Parameters
         ----------
-        columns : list[str]
+        transformation rules obj | transformation params(unnecessary columns to drop)
         """
         print("----> Dropping unnecessary columns...")
         columns = transformation_rules.get('columns', [])
@@ -879,9 +890,10 @@ class FileTransformer:
 
         Parameters
         ----------
-        duplicated_columns : list[str]
-        ordered_column : str
-
+        transformation rules obj | transformation params(
+                            duplicated_columns : list[str]
+                            ordered_column : str
+                        )
         Returns
         -------
         pandas.DataFrame
@@ -893,7 +905,7 @@ class FileTransformer:
 
         self.final_df = self.final_df.sort_values(by=ordered_column, ascending=False)
         self.final_df = self.final_df.drop_duplicates(subset=duplicated_columns, keep='first')
-        return self.final_df.drop(columns=ordered_column)
+        self.final_df = self.final_df.drop(columns=ordered_column)
 
 # ------ filters -------
 
